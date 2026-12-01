@@ -1,0 +1,106 @@
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
+
+const PORT = process.env.PORT || 3000;
+const WEB_DIR = path.join(__dirname, 'web');
+const URL_FILE = path.join(WEB_DIR, 'url.txt');
+const EXTENSION_DIR = path.join(__dirname, 'auto-fullscreen-extension'); // 👈 Added
+
+const BRAVE_PATHS = [
+  process.env.BRAVE_PATH,
+  'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
+  'C:\\Program Files (x86)\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
+  process.env.LOCALAPPDATA &&
+    path.join(process.env.LOCALAPPDATA, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
+  '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+  '/usr/bin/brave-browser',
+  '/usr/bin/brave',
+].filter(Boolean);
+
+function readUrls() {
+  if (!fs.existsSync(URL_FILE)) return [];
+  return fs
+    .readFileSync(URL_FILE, 'utf8')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => /^https?:\/\//i.test(l));
+}
+
+function toFullWindowUrl(url) {
+   if (!url) return url;
+
+  // --- YouTube specific ---
+  if (url.includes('youtube.com/watch') || url.includes('youtu.be/')) {
+    const sep = url.includes('?') ? '&' : '?';
+    // `hd=1` forces HD (720p/1080p) if available
+    // `quality=large` pushes toward 1080p/4K where supported
+    // `maxheight=2160&maxwidth=3840` is ignored by some players but respected by others
+    url = url + sep + 'hd=1';
+    url = url + '&quality=large';
+    // Optional: uncomment the line below if you want to strictly cap/request 4K dimensions
+    // url = url + '&maxheight=2160&maxwidth=3840';
+    console.log('[INFO] YouTube quality params injected: hd=1, quality=large');
+    console.log('[INFO] Final YouTube URL:', url);
+  }
+
+  // --- Optional: Vimeo/other platforms can have their own params added here ---
+
+  return url;
+}
+
+function launchBrave(url) {
+  url = toFullWindowUrl(url);
+  const exe = BRAVE_PATHS.find((p) => fs.existsSync(p)) || 'brave';
+  
+  const args = [
+    '--new-window',
+    '--start-fullscreen',
+    '--autoplay-policy=no-user-gesture-required',
+    url
+  ];
+
+  // 👈 Dynamically add extension if folder exists
+  if (fs.existsSync(EXTENSION_DIR)) {
+    args.splice(3, 0, '--load-extension', EXTENSION_DIR);
+  }
+
+  const child = spawn(exe, args, { detached: true, stdio: 'ignore' });
+  child.on('error', (e) => console.error('Failed to launch Brave:', e.message));
+  child.unref();
+}
+
+function sendJson(res, status, obj) {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(obj));
+}
+
+const server = http.createServer((req, res) => {
+  if (req.method === 'GET' && (req.url === '/' || req.url === '/index.html')) {
+    return fs.readFile(path.join(WEB_DIR, 'index.html'), (err, data) => {
+      if (err) return sendJson(res, 500, { error: 'index.html missing' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(data);
+    });
+  }
+
+  if (req.method === 'GET' && req.url === '/api/urls') {
+    return sendJson(res, 200, { count: readUrls().length });
+  }
+
+  const m = req.method === 'POST' && req.url.match(/^\/api\/launch\/(\d+)$/);
+  if (m) {
+    const url = readUrls()[Number(m[1]) - 1];
+    if (!url) return sendJson(res, 404, { error: 'No such entry' });
+    launchBrave(url);
+    return sendJson(res, 200, { launched: url });
+  }
+
+  sendJson(res, 404, { error: 'Not found' });
+});
+
+// Localhost only: the page can launch programs on this machine.
+server.listen(PORT, '127.0.0.1', () =>
+  console.log(`Open http://localhost:${PORT}`)
+);

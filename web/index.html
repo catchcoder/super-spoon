@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exercise Bike workout video launcher</title>
+<style>
+  body { font-family: sans-serif; background: #1e1e2e; color: #eee; text-align: center; }
+  #buttons { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; padding: 20px; }
+  button { width: 90px; height: 90px; font-size: 2rem; border: 0; border-radius: 12px;
+           background: #fb542b; color: #fff; cursor: pointer; }
+  button:hover { background: #ff7a57; }
+  #status { min-height: 1.5em; }
+</style>
+</head>
+<body>
+<h1>Exercise Bike workout video launcher</h1>
+<div id="buttons"></div>
+<p id="status"></p>
+<script>
+const status = document.getElementById('status');
+fetch('/api/urls').then(r => r.json()).then(({ count }) => {
+  const box = document.getElementById('buttons');
+  if (!count) status.textContent = 'No URLs found in web/url.txt';
+  for (let i = 1; i <= count; i++) {
+    const b = document.createElement('button');
+    b.textContent = i;
+    b.onclick = async () => {
+      const r = await fetch('/api/launch/' + i, { method: 'POST' });
+      const j = await r.json();
+      status.textContent = r.ok ? 'Launched ' + j.launched : j.error;
+    };
+    box.appendChild(b);
+  }
+});
+</script>
+</body>
+</html>

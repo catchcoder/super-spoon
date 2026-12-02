@@ -121,6 +121,6 @@ const server = http.createServer((req, res) => {
 });
 
 // Localhost only: the page can launch programs on this machine.
-server.listen(PORT, '127.0.0.1', () =>
-  console.log(`Open http://localhost:${PORT}`)
+server.listen(PORT, '0.0.0.0', () =>
+  console.log(`Open http://0.0.0.0:${PORT}`)
 );

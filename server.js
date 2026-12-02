@@ -2,6 +2,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const os = require('os');
 
 const PORT = process.env.PORT || 3000;
 const WEB_DIR = path.join(__dirname, 'web');
@@ -38,7 +39,7 @@ function toFullWindowUrl(url) {
     // `quality=large` pushes toward 1080p/4K where supported
     // `maxheight=2160&maxwidth=3840` is ignored by some players but respected by others
     url = url + sep + 'hd=1';
-    url = url + '&quality=large';
+    // url = url + '&quality=large';
     // Optional: uncomment the line below if you want to strictly cap/request 4K dimensions
     // url = url + '&maxheight=2160&maxwidth=3840';
     console.log('[INFO] YouTube quality params injected: hd=1, quality=large');
@@ -53,22 +54,41 @@ function toFullWindowUrl(url) {
 function launchBrave(url) {
   url = toFullWindowUrl(url);
   const exe = BRAVE_PATHS.find((p) => fs.existsSync(p)) || 'brave';
-  
+  const extDir = path.join(__dirname, 'auto-fullscreen-extension');
+
+  // Build args array (same as before)
   const args = [
     '--new-window',
     '--start-fullscreen',
     '--autoplay-policy=no-user-gesture-required',
     url
   ];
-
-  // 👈 Dynamically add extension if folder exists
-  if (fs.existsSync(EXTENSION_DIR)) {
-    args.splice(3, 0, '--load-extension', EXTENSION_DIR);
+  if (fs.existsSync(extDir)) {
+    args.splice(3, 0, '--load-extension', extDir);
   }
 
-  const child = spawn(exe, args, { detached: true, stdio: 'ignore' });
-  child.on('error', (e) => console.error('Failed to launch Brave:', e.message));
-  child.unref();
+  // 👇 OS-specific **detached launch** — Brave becomes a session leader
+  let cmd, cmdArgs;
+  const platform = os.platform();
+
+  if (platform === 'win32') {
+    // `start ""` launches a **new console**; `/b` keeps it background but attached to session
+    // Quote the exe in case of spaces
+    cmd = 'cmd.exe';
+    cmdArgs = ['/c', 'start', '""', '/b', `"${exe}"`, ...args];
+  } else if (platform === 'darwin') {
+    // `-n` forces new instance even if one is running; `--args` passes flags to the binary
+    cmd = 'open';
+    cmdArgs = ['-n', '-a', `"${exe}"`, '--args', ...args];
+  } else {
+    // Linux: nohup + setsid + disown → fully detached from terminal & Node
+    cmd = 'sh';
+    cmdArgs = ['-c', `nohup setsid "${exe}" ${args.map(a => `"${a}"`).join(' ')} >/dev/null 2>&1 &`];
+  }
+
+  // Fire & forget — no unref, no stdio ignore, no detached:true
+  const child = spawn(cmd, cmdArgs, { stdio: 'ignore' });
+  child.unref(); // Only unref the tiny shell wrapper, not Brave itself
 }
 
 function sendJson(res, status, obj) {

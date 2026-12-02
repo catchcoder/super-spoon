@@ -58,9 +58,22 @@ function launchBrave(url) {
 
   // Build args array (same as before)
   const args = [
-    '--new-window',
-    '--start-fullscreen',
-    '--autoplay-policy=no-user-gesture-required',
+      // --- Session / Startup Control ---
+  '--new-window',                     // Force new window (not tab in existing)
+  '--no-startup-window',              // Suppress the default "New Tab" page creation race
+  '--disable-session-crashed-bubble', // No "Restore pages?" banner
+  '--disable-restore-session-state',  // **Core flag:** Ignores previous session files
+  '--disable-features=RestoreSession',// Belt-and-suspenders for newer Chrome versions
+
+  // --- Profile Isolation (Critical) ---
+  `--user-data-dir=${userDataDir}`,   // Unique temp profile per launch (see below)
+
+  // --- Kiosk / UX Polish ---
+  '--start-fullscreen',               // Window fullscreen
+  '--autoplay-policy=no-user-gesture-required',
+  '--disable-infobars',               // "Chrome is being controlled by automated software"
+  '--disable-breakpad',               // No crash reporter UI
+  '--no-crash-upload',
     url
   ];
   if (fs.existsSync(extDir)) {
